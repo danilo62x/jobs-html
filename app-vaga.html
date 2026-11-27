@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const JOB_ID = Number(new URLSearchParams(window.location.search).get('id'));
+    let activeId = null;
+
+    function candidateModalBody(c) {
+      const t = UI.t, icon = UI.icon;
+      const jobs = Jobs.get().jobs;
+      const dl = (label, value) => '<div><dt class="text-xs text-muted">' + label + '</dt><dd class="font-medium text-heading">' + value + '</dd></div>';
+      const moveBtns = Data.PIPELINE_STAGES.map((s) =>
+        '<button type="button" data-move="' + s.id + '" ' + (s.id === c.stage ? 'disabled' : '') + ' class="disabled:opacity-40">' + UI.badge(t('stages.' + s.nameKey), s.id === c.stage ? 'brand' : 'gray', { dot: true }) + '</button>'
+      ).join('');
+      const skills = c.skills && c.skills.length
+        ? '<div><p class="mb-2 text-xs text-muted">' + t('ats.candidate.skills') + '</p><div class="flex flex-wrap gap-1.5">' + c.skills.map((s) => UI.skillTag(s)).join('') + '</div></div>'
+        : '';
+      return (
+        '<div class="space-y-5">' +
+        '<div class="flex items-center gap-3">' + UI.avatar({ src: c.avatar, name: c.name, size: 'lg' }) + '<div class="min-w-0 flex-1"><p class="text-base font-semibold text-heading">' + c.name + '</p><p class="text-sm text-muted">' + c.headline + '</p></div>' + UI.scoreBadge(c.score, 'md') + '</div>' +
+        '<dl class="grid grid-cols-2 gap-4 text-sm">' +
+        dl(t('ats.candidate.contact'), c.email) +
+        dl(t('ats.candidate.location'), c.location) +
+        dl(t('ats.candidate.source'), c.source) +
+        dl(t('ats.candidate.appliedAt'), UI.fmtDate(c.appliedAt)) +
+        '</dl>' +
+        skills +
+        '<div><p class="text-xs text-muted">' + t('ats.candidate.resume') + '</p><p class="mt-1 rounded-lg border border-themed p-3 text-sm text-body">' + c.resume + '</p></div>' +
+        '<div><p class="mb-2 text-xs text-muted">' + t('ats.moveTo') + '</p><div class="flex flex-wrap gap-2" data-move-wrap>' + moveBtns + '</div></div>' +
+        '<a href="app-vagas.html" class="flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-700">' + icon('arrow-right', { size: 14, className: 'rotate-180' }) + ' ' + t('ats.backToJobs') + '</a>' +
+        '</div>'
+      );
+    }
+
+    function openCandidate(id) {
+      activeId = id;
+      const c = Jobs.get().candidates.find((x) => x.id === id);
+      if (!c) return;
+      const modal = document.getElementById('cand-modal');
+      modal.querySelector('[data-modal-body]').innerHTML = candidateModalBody(c);
+      UI.openModal('cand-modal');
+    }
+
+    window.renderPage = function () {
+      const t = UI.t;
+      const st = Jobs.get();
+      const job = st.jobs.find((j) => j.id === JOB_ID);
+
+      if (!job) {
+        document.getElementById('page').innerHTML = UI.emptyState({
+          icon: 'briefcase', title: t('jobs.empty'),
+          action: '<a href="app-vagas.html" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">' + t('ats.backToJobs') + '</a>',
+        });
+        document.title = t('ats.title') + ' — ' + t('brand');
+        return;
+      }
+      document.title = job.title + ' — ' + t('brand');
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: job.title,
+          subtitle: Query.companyName(st.companies, job.companyId) + ' · ' + t('jobs.candidates', { count: Query.candidateCount(st.candidates, job.id) }),
+          crumbs: [{ label: t('appNav.jobs'), href: 'app-vagas.html' }, { label: job.title }],
+        }) +
+        UI.pipelineBoard(st.candidates, JOB_ID) +
+        UI.modal('cand-modal', { title: t('ats.candidate.title'), size: 'md' });
+    };
+
+    // Open candidate modal on card click (but not while dragging).
+    let dragMoved = false;
+    document.addEventListener('dragstart', function (e) { if (e.target.closest('[data-candidate-id]')) dragMoved = true; });
+    document.addEventListener('dragend', function () { setTimeout(() => { dragMoved = false; }, 50); });
+    document.addEventListener('click', function (e) {
+      const card = e.target.closest('[data-pipeline] [data-candidate-id]');
+      if (card) {
+        if (dragMoved) { dragMoved = false; return; }
+        openCandidate(Number(card.getAttribute('data-candidate-id')));
+        return;
+      }
+      const move = e.target.closest('[data-move]');
+      if (move && activeId != null) {
+        const stage = move.getAttribute('data-move');
+        const cand = Jobs.get().candidates.find((c) => c.id === activeId);
+        if (cand && cand.stage !== stage) {
+          Jobs.moveStage(activeId, stage);
+          UI.notify(UI.t('ats.moved', { stage: UI.t('stages.' + Data.getStage(stage).nameKey) }), 'success');
+          const st = Jobs.get();
+          const board = document.querySelector('[data-pipeline]');
+          if (board) board.outerHTML = UI.pipelineBoard(st.candidates, JOB_ID);
+          const updated = st.candidates.find((c) => c.id === activeId);
+          document.querySelector('#cand-modal [data-modal-body]').innerHTML = candidateModalBody(updated);
+        }
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

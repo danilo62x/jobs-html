@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const f = { query: '', jobId: '', stage: '', skill: '' };
+
+    function selectControl(key, value, placeholder, options) {
+      const opts = '<option value="">' + placeholder + '</option>' +
+        options.map((o) => '<option value="' + o.value + '"' + (String(value) === String(o.value) ? ' selected' : '') + '>' + o.label + '</option>').join('');
+      return '<select data-filter="' + key + '" class="h-11 rounded-lg border border-themed bg-card-bg px-3 text-sm text-body focus-ring surface-card">' + opts + '</select>';
+    }
+
+    function candidateDrawerBody(c) {
+      const t = UI.t, icon = UI.icon;
+      const jobs = Jobs.get().jobs;
+      const row = (ic, value) => '<div class="flex items-center gap-2 text-body">' + icon(ic, { size: 15, className: 'text-muted' }) + ' ' + value + '</div>';
+      const skills = c.skills && c.skills.length
+        ? '<div><p class="mb-2 text-xs font-medium text-muted">' + t('ats.candidate.skills') + '</p><div class="flex flex-wrap gap-1.5">' + c.skills.map((s) => UI.skillTag(s)).join('') + '</div></div>'
+        : '';
+      return (
+        '<div class="space-y-6">' +
+        '<div class="flex items-center gap-3">' + UI.avatar({ src: c.avatar, name: c.name, size: 'lg' }) + '<div class="min-w-0 flex-1"><p class="text-base font-semibold text-heading">' + c.name + '</p><p class="text-sm text-muted">' + c.headline + '</p></div>' + UI.scoreBadge(c.score, 'md') + '</div>' +
+        '<div class="space-y-3 text-sm">' +
+        row('briefcase', Query.jobTitle(jobs, c.jobId)) +
+        row('mail', c.email) +
+        row('phone', c.phone) +
+        row('map-pin', c.location) +
+        '<div class="flex items-center gap-2">' + UI.stageStatusPill(c.stage) + '</div>' +
+        '</div>' + skills +
+        '<div><p class="mb-1 text-xs font-medium text-muted">' + t('ats.candidate.resume') + '</p><p class="rounded-lg border border-themed p-3 text-sm text-body">' + c.resume + '</p></div>' +
+        '</div>'
+      );
+    }
+
+    window.renderPage = function () {
+      const t = UI.t;
+      const st = Jobs.get();
+      const skills = Query.allSkills(st.candidates);
+      const filtered = Query.filterCandidates(st.candidates, { query: f.query, jobId: f.jobId, stage: f.stage, skill: f.skill });
+
+      const controls =
+        '<div class="relative flex-1 min-w-[220px]"><span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">' + UI.icon('search', { size: 16 }) + '</span>' +
+        '<input data-filter="query" value="' + f.query + '" placeholder="' + t('candidates.searchPlaceholder') + '" class="h-11 w-full rounded-lg border border-themed bg-card-bg pl-9 pr-3 text-sm text-body focus-ring surface-card"/></div>' +
+        selectControl('jobId', f.jobId, t('candidates.filters.job'), st.jobs.map((j) => ({ value: j.id, label: j.title }))) +
+        selectControl('stage', f.stage, t('candidates.filters.stage'), Data.STAGES.map((s) => ({ value: s.id, label: t('stages.' + s.id) }))) +
+        selectControl('skill', f.skill, t('candidates.filters.skill'), skills.map((s) => ({ value: s, label: s }))) +
+        '<button type="button" data-reset class="h-11 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.clear') + '</button>';
+
+      const tableInner = filtered.length === 0
+        ? UI.emptyState({ icon: 'users', title: t('candidates.empty') })
+        : '<div class="surface-card mt-6 overflow-hidden rounded-2xl border"><div class="overflow-x-auto"><table class="w-full text-left text-sm">' +
+          '<thead><tr class="border-b border-themed text-muted">' +
+          '<th class="px-5 py-3 font-medium">' + t('candidates.columns.name') + '</th>' +
+          '<th class="px-5 py-3 font-medium">' + t('candidates.columns.job') + '</th>' +
+          '<th class="px-5 py-3 font-medium">' + t('candidates.columns.stage') + '</th>' +
+          '<th class="px-5 py-3 font-medium">' + t('candidates.columns.score') + '</th>' +
+          '<th class="px-5 py-3 font-medium">' + t('candidates.columns.applied') + '</th></tr></thead>' +
+          '<tbody>' + filtered.map((c) => UI.applicationRow(c)).join('') + '</tbody></table></div></div>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('candidates.title'), subtitle: t('candidates.subtitle') }) +
+        UI.filterBar(controls) +
+        tableInner +
+        UI.drawer('cand-drawer', { title: t('candidates.detail') });
+
+      document.querySelectorAll('[data-filter]').forEach((el) => {
+        const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+        el.addEventListener(ev, function () {
+          f[this.getAttribute('data-filter')] = this.value;
+          window.renderPage();
+          if (this.tagName === 'INPUT') {
+            const again = document.querySelector('[data-filter="query"]');
+            if (again) { again.focus(); const v = again.value; again.setSelectionRange(v.length, v.length); }
+          }
+        });
+      });
+      document.querySelector('[data-reset]').addEventListener('click', function () {
+        f.query = ''; f.jobId = ''; f.stage = ''; f.skill = '';
+        window.renderPage();
+      });
+    };
+
+    document.addEventListener('click', function (e) {
+      const row = e.target.closest('tbody [data-candidate-id]');
+      if (!row) return;
+      const c = Jobs.get().candidates.find((x) => x.id === Number(row.getAttribute('data-candidate-id')));
+      if (!c) return;
+      const drawer = document.getElementById('cand-drawer');
+      drawer.querySelector('[data-drawer-body]').innerHTML = candidateDrawerBody(c);
+      UI.openDrawer('cand-drawer');
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

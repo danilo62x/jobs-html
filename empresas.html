@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let query = '';
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const companies = Jobs.get().companies;
+      const q = query.trim().toLowerCase();
+      const filtered = !q ? companies : companies.filter((c) => c.name.toLowerCase().includes(q) || c.industry.toLowerCase().includes(q));
+
+      const grid = filtered.length === 0
+        ? UI.emptyState({ icon: 'building', title: t('companies.empty') })
+        : '<div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">' + filtered.map((c) => UI.companyCard(c)).join('') + '</div>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">' +
+        '<div class="mb-6"><h1 class="text-3xl font-bold text-heading">' + t('companies.title') + '</h1><p class="mt-1 text-sm text-muted">' + t('companies.subtitle') + '</p></div>' +
+        '<div class="relative max-w-md"><span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted">' + icon('search', { size: 16 }) + '</span>' +
+        '<input id="co-search" value="' + query + '" placeholder="' + t('common.search') + '" class="focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg py-2 pl-9 pr-3 text-sm text-body surface-card"/></div>' +
+        grid + '</div>';
+
+      const input = document.getElementById('co-search');
+      input.addEventListener('input', function () {
+        query = this.value;
+        window.renderPage();
+        const again = document.getElementById('co-search');
+        again.focus(); const v = again.value; again.setSelectionRange(v.length, v.length);
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

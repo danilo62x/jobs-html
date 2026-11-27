@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let editing = null;
+    const TABLE_ID = 'companies-table';
+
+    function textField(name, label, value) {
+      return '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + label + '</label>' +
+        '<input name="' + name + '" value="' + (value != null ? value : '') + '" class="focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg px-3.5 text-sm text-body surface-card"/></div>';
+    }
+
+    function companyFormBody() {
+      const t = UI.t;
+      const c = editing || { name: '', industry: '', size: 'media', location: '', website: '', about: '' };
+      const sizeOpts = Data.COMPANY_SIZES.map((s) => '<option value="' + s + '"' + (c.size === s ? ' selected' : '') + '>' + t('companies.sizes.' + s) + '</option>').join('');
+      return (
+        '<form id="company-form" class="space-y-4">' +
+        textField('name', t('companies.fields.name'), c.name) +
+        '<div class="grid gap-4 sm:grid-cols-2">' +
+        textField('industry', t('companies.fields.industry'), c.industry) +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('companies.fields.size') + '</label>' +
+        '<select name="size" class="focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg px-3 text-sm text-body surface-card">' + sizeOpts + '</select></div>' +
+        '</div>' +
+        '<div class="grid gap-4 sm:grid-cols-2">' + textField('location', t('companies.fields.location'), c.location) + textField('website', t('companies.fields.website'), c.website) + '</div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('companies.fields.about') + '</label>' +
+        '<textarea name="about" rows="3" class="focus-ring w-full rounded-lg border border-themed bg-card-bg px-3.5 py-2.5 text-sm text-body surface-card">' + (c.about || '') + '</textarea></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button>' +
+        '<button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('common.save') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    function openCompanyModal(company) {
+      editing = company || null;
+      const modal = document.getElementById('company-modal');
+      modal.querySelector('h2').textContent = editing ? UI.t('appCompanies.editCompany') : UI.t('appCompanies.newCompany');
+      modal.querySelector('[data-modal-body]').innerHTML = companyFormBody();
+      UI.openModal('company-modal');
+      document.getElementById('company-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const f = this;
+        const payload = { name: f.name.value, industry: f.industry.value, size: f.size.value, location: f.location.value, website: f.website.value, about: f.about.value };
+        if (!payload.name) return;
+        if (editing) { Jobs.updateCompany(editing.id, payload); UI.notify(UI.t('appCompanies.updated'), 'success'); }
+        else { Jobs.createCompany(payload); UI.notify(UI.t('appCompanies.created'), 'success'); }
+        UI.closeModal('company-modal');
+        UI.renderTable(TABLE_ID);
+      });
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const action = '<button type="button" id="new-company" class="flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('appCompanies.newCompany') + '</button>';
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('appCompanies.title'), subtitle: t('appCompanies.subtitle'), action: action }) +
+        UI.dataTable({
+          id: TABLE_ID, rows: Jobs.get().companies, pageSize: 10, searchKeys: ['name', 'industry', 'location'],
+          columns: [
+            { key: 'name', header: t('appCompanies.columns.name'), render: (c) => '<div class="flex items-center gap-3">' + UI.logo(c.logo, c.name, 'sm') + '<span class="font-medium text-heading">' + c.name + '</span></div>' },
+            { key: 'industry', header: t('appCompanies.columns.industry') },
+            { key: 'location', header: t('appCompanies.columns.location') },
+            { key: 'openJobs', header: t('appCompanies.columns.openJobs'), sortable: false, render: (c) => '<span class="text-muted">' + Query.openJobsCount(Jobs.get().jobs, c.id) + '</span>' },
+            { key: 'actions', header: t('appCompanies.columns.actions'), sortable: false, render: (c) => '<button type="button" data-edit="' + c.id + '" class="rounded-lg p-1.5 text-muted hover:bg-gray-100 dark:hover:bg-gray-800" title="' + t('common.edit') + '">' + icon('edit', { size: 16 }) + '</button>' },
+          ],
+        }) +
+        UI.modal('company-modal', { title: t('appCompanies.newCompany'), size: 'md' });
+
+      UI.renderTable(TABLE_ID);
+      document.getElementById('new-company').addEventListener('click', () => openCompanyModal(null));
+    };
+
+    document.addEventListener('click', function (e) {
+      const edit = e.target.closest('[data-edit]');
+      if (edit && e.target.closest('#' + TABLE_ID)) {
+        const c = Jobs.get().companies.find((x) => x.id === Number(edit.getAttribute('data-edit')));
+        openCompanyModal(c);
+      }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

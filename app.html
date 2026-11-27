@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let charts = [];
+
+    function advanceCandidate(id, current) {
+      const idx = Data.STAGES.findIndex((s) => s.id === current);
+      const next = Data.STAGES[Math.min(idx + 1, Data.STAGES.length - 1)];
+      Jobs.moveStage(id, next.id);
+      UI.notify(UI.t('ats.moved', { stage: UI.t('stages.' + next.nameKey) }), 'success');
+      window.renderPage();
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const st = Jobs.get();
+      const metrics = Query.computeMetrics(st.jobs, st.candidates);
+      const series = Query.applicationsSeries();
+      const funnelData = Query.funnel(st.candidates);
+      const recent = Query.recentJobs(st.jobs, 5);
+      const advance = Query.candidatesToAdvance(st.candidates, 5);
+
+      const kpis =
+        UI.kpiCard({ title: t('dashboard.kpis.openJobs'), value: metrics.openJobs, icon: 'briefcase', accent: 'brand', trend: 'up', trendValue: '+12%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.candidates'), value: metrics.candidates, icon: 'users', accent: 'info', trend: 'up', trendValue: '+8%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.hires'), value: metrics.hires, icon: 'award', accent: 'success', trend: 'up', trendValue: '+2' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.avgTime'), value: t('dashboard.kpis.days', { count: metrics.avgTimeToHire }), icon: 'clock', accent: 'warning', trend: 'down', trendValue: '-3d' });
+
+      const recentList = recent.map((j) =>
+        '<li class="flex items-center justify-between gap-3 py-3"><div class="min-w-0">' +
+        '<a href="app-vaga.html?id=' + j.id + '" class="truncate text-sm font-medium text-heading hover:text-brand-600">' + j.title + '</a>' +
+        '<p class="mt-0.5 flex items-center gap-1 text-xs text-muted">' + icon('clock', { size: 12 }) + ' ' + UI.timeAgo(j.postedAt) + '</p></div>' + UI.jobStatusPill(j.status) + '</li>'
+      ).join('');
+
+      const advanceList = advance.length === 0
+        ? '<p class="py-8 text-center text-sm text-muted">' + t('dashboard.noToAdvance') + '</p>'
+        : '<ul class="divide-y divide-themed">' + advance.map((c) =>
+            '<li class="flex items-center gap-3 py-3">' + UI.avatar({ src: c.avatar, name: c.name, size: 'sm' }) +
+            '<div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-heading">' + c.name + '</p>' +
+            '<p class="truncate text-xs text-muted">' + Query.jobTitle(st.jobs, c.jobId) + ' · ' + t('stages.' + c.stage) + '</p></div>' +
+            UI.scoreBadge(c.score) +
+            '<button type="button" data-advance="' + c.id + '" data-stage="' + c.stage + '" class="flex items-center gap-1 rounded-lg border border-themed px-2.5 py-1.5 text-xs font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' + t('dashboard.advance') + ' ' + icon('arrow-right', { size: 13 }) + '</button></li>'
+          ).join('') + '</ul>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('dashboard.title'), subtitle: t('dashboard.subtitle') }) +
+        '<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">' + kpis + '</div>' +
+        '<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">' +
+        '<div class="surface-card rounded-2xl border p-5 lg:col-span-2"><h3 class="mb-4 text-base font-semibold text-heading">' + t('dashboard.applicationsChart') + '</h3><div id="chart-apps"></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="mb-4 text-base font-semibold text-heading">' + t('dashboard.funnelChart') + '</h3><div id="chart-funnel"></div></div>' +
+        '</div>' +
+        '<div class="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">' +
+        '<div class="surface-card rounded-2xl border p-5"><div class="mb-4 flex items-center justify-between"><h3 class="text-base font-semibold text-heading">' + t('dashboard.recentJobs') + '</h3>' +
+        '<a href="app-vagas.html" class="text-sm font-medium text-brand-600 hover:text-brand-700">' + t('common.viewAll') + '</a></div><ul class="divide-y divide-themed">' + recentList + '</ul></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="mb-4 text-base font-semibold text-heading">' + t('dashboard.toAdvance') + '</h3>' + advanceList + '</div>' +
+        '</div>';
+
+      charts.forEach((c) => c && c.destroy && c.destroy());
+      charts = [];
+      charts.push(UI.areaChart('chart-apps', [
+        { name: t('dashboard.applicationsChart'), data: series.applications },
+        { name: t('dashboard.kpis.hires'), data: series.hires },
+      ], series.categories));
+      charts.push(UI.funnelChart('chart-funnel', funnelData));
+
+      document.querySelectorAll('[data-advance]').forEach((b) =>
+        b.addEventListener('click', function () { advanceCandidate(Number(this.getAttribute('data-advance')), this.getAttribute('data-stage')); })
+      );
+    };
+
+    // Re-render charts on theme toggle (ApexCharts colors are baked at render time).
+    window.onThemeChange = function () { if (typeof window.renderPage === 'function') window.renderPage(); };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

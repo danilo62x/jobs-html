@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let editing = null;
+    const TABLE_ID = 'jobs-table';
+
+    function selectField(name, label, options, value) {
+      const opts = options.map((o) => '<option value="' + o.value + '"' + (String(value) === String(o.value) ? ' selected' : '') + '>' + o.label + '</option>').join('');
+      return '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + label + '</label>' +
+        '<select name="' + name + '" class="focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg px-3 text-sm text-body surface-card">' + opts + '</select></div>';
+    }
+    function textField(name, label, type, value) {
+      return '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + label + '</label>' +
+        '<input name="' + name + '" type="' + (type || 'text') + '" value="' + (value != null ? value : '') + '" class="focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg px-3.5 text-sm text-body surface-card"/></div>';
+    }
+
+    function jobFormBody() {
+      const t = UI.t;
+      const companies = Jobs.get().companies;
+      const j = editing || { title: '', companyId: companies[0] ? companies[0].id : 1, area: 'engenharia', level: 'pleno', regime: 'clt', mode: 'hibrido', location: '', salaryFrom: 0, salaryTo: 0, description: '' };
+      return (
+        '<form id="job-form" class="space-y-4">' +
+        textField('title', t('appJobs.fields.title'), 'text', j.title) +
+        '<div class="grid gap-4 sm:grid-cols-2">' +
+        selectField('companyId', t('appJobs.fields.company'), companies.map((c) => ({ value: c.id, label: c.name })), j.companyId) +
+        selectField('area', t('appJobs.fields.area'), Data.JOB_AREAS.map((a) => ({ value: a, label: t('areas.' + a) })), j.area) +
+        '</div>' +
+        '<div class="grid gap-4 sm:grid-cols-3">' +
+        selectField('level', t('appJobs.fields.level'), Data.JOB_LEVELS.map((l) => ({ value: l, label: t('jobs.levels.' + l) })), j.level) +
+        selectField('regime', t('appJobs.fields.regime'), Data.JOB_REGIMES.map((r) => ({ value: r, label: t('jobs.regimes.' + r) })), j.regime) +
+        selectField('mode', t('appJobs.fields.mode'), Data.JOB_MODES.map((m) => ({ value: m, label: t('jobs.modes.' + m) })), j.mode) +
+        '</div>' +
+        '<div class="grid gap-4 sm:grid-cols-3">' +
+        textField('location', t('appJobs.fields.location'), 'text', j.location) +
+        textField('salaryFrom', t('appJobs.fields.salaryFrom'), 'number', j.salaryFrom) +
+        textField('salaryTo', t('appJobs.fields.salaryTo'), 'number', j.salaryTo) +
+        '</div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('appJobs.fields.description') + '</label>' +
+        '<textarea name="description" rows="3" class="focus-ring w-full rounded-lg border border-themed bg-card-bg px-3.5 py-2.5 text-sm text-body surface-card">' + (j.description || '') + '</textarea></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button>' +
+        '<button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('common.save') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    function openJobModal(job) {
+      editing = job || null;
+      const modal = document.getElementById('job-modal');
+      modal.querySelector('h2').textContent = editing ? UI.t('appJobs.editJob') : UI.t('appJobs.createJob');
+      modal.querySelector('[data-modal-body]').innerHTML = jobFormBody();
+      UI.openModal('job-modal');
+      document.getElementById('job-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const f = this;
+        const payload = {
+          title: f.title.value, companyId: Number(f.companyId.value), area: f.area.value,
+          level: f.level.value, regime: f.regime.value, mode: f.mode.value, location: f.location.value,
+          salaryFrom: Number(f.salaryFrom.value), salaryTo: Number(f.salaryTo.value), description: f.description.value,
+        };
+        if (!payload.title) return;
+        if (editing) { Jobs.updateJob(editing.id, payload); UI.notify(UI.t('appJobs.updated'), 'success'); }
+        else { Jobs.createJob({ ...payload, requirements: [], benefits: [], status: 'aberta' }); UI.notify(UI.t('appJobs.created'), 'success'); }
+        UI.closeModal('job-modal');
+        renderTable();
+      });
+    }
+
+    function actionsCell(job) {
+      const t = UI.t, icon = UI.icon;
+      let html = '<div class="flex items-center gap-1">';
+      html += '<button type="button" data-edit="' + job.id + '" class="rounded-lg p-1.5 text-muted hover:bg-gray-100 dark:hover:bg-gray-800" title="' + t('common.edit') + '">' + icon('edit', { size: 16 }) + '</button>';
+      if (job.status !== 'aberta') html += '<button type="button" data-publish="' + job.id + '" class="rounded-lg p-1.5 text-success-600 hover:bg-success-50 dark:hover:bg-success-500/10" title="' + t('appJobs.actions.publish') + '">' + icon('check-circle', { size: 16 }) + '</button>';
+      if (job.status === 'aberta') html += '<button type="button" data-pause="' + job.id + '" class="rounded-lg p-1.5 text-warning-600 hover:bg-warning-50 dark:hover:bg-warning-500/10" title="' + t('appJobs.actions.pause') + '">' + icon('minus', { size: 16 }) + '</button>';
+      if (job.status !== 'encerrada') html += '<button type="button" data-close="' + job.id + '" class="rounded-lg p-1.5 text-error-500 hover:bg-error-50 dark:hover:bg-error-500/10" title="' + t('appJobs.actions.close') + '">' + icon('x', { size: 16 }) + '</button>';
+      return html + '</div>';
+    }
+
+    function renderTable() {
+      const t = UI.t;
+      const st = Jobs.get();
+      UI.dataTable({
+        id: TABLE_ID,
+        rows: st.jobs,
+        pageSize: 10,
+        searchKeys: ['title', 'location'],
+        columns: [
+          { key: 'title', header: t('appJobs.columns.title'), render: (j) => '<a href="app-vaga.html?id=' + j.id + '" class="font-medium text-heading hover:text-brand-600">' + j.title + '</a>' },
+          { key: 'area', header: t('appJobs.columns.area'), render: (j) => t('areas.' + j.area) },
+          { key: 'level', header: t('appJobs.columns.level'), render: (j) => t('jobs.levels.' + j.level) },
+          { key: 'candidates', header: t('appJobs.columns.candidates'), sortable: false, render: (j) => '<span class="text-muted">' + Query.candidateCount(st.candidates, j.id) + '</span>' },
+          { key: 'status', header: t('appJobs.columns.status'), render: (j) => UI.jobStatusPill(j.status) },
+          { key: 'actions', header: t('appJobs.columns.actions'), sortable: false, render: (j) => actionsCell(j) },
+        ],
+      });
+      // dataTable() returns markup that was already injected by renderPage; refresh contents.
+      const wrap = document.getElementById(TABLE_ID);
+      if (wrap) UI.renderTable(TABLE_ID);
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const action = '<button type="button" id="new-job" class="flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('appJobs.newJob') + '</button>';
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('appJobs.title'), subtitle: t('appJobs.subtitle'), action: action }) +
+        UI.dataTable({
+          id: TABLE_ID, rows: Jobs.get().jobs, pageSize: 10, searchKeys: ['title', 'location'],
+          columns: [
+            { key: 'title', header: t('appJobs.columns.title'), render: (j) => '<a href="app-vaga.html?id=' + j.id + '" class="font-medium text-heading hover:text-brand-600">' + j.title + '</a>' },
+            { key: 'area', header: t('appJobs.columns.area'), render: (j) => t('areas.' + j.area) },
+            { key: 'level', header: t('appJobs.columns.level'), render: (j) => t('jobs.levels.' + j.level) },
+            { key: 'candidates', header: t('appJobs.columns.candidates'), sortable: false, render: (j) => '<span class="text-muted">' + Query.candidateCount(Jobs.get().candidates, j.id) + '</span>' },
+            { key: 'status', header: t('appJobs.columns.status'), render: (j) => UI.jobStatusPill(j.status) },
+            { key: 'actions', header: t('appJobs.columns.actions'), sortable: false, render: (j) => actionsCell(j) },
+          ],
+        }) +
+        UI.modal('job-modal', { title: t('appJobs.createJob'), size: 'lg' });
+
+      UI.renderTable(TABLE_ID);
+      document.getElementById('new-job').addEventListener('click', () => openJobModal(null));
+    };
+
+    // Delegated row actions.
+    document.addEventListener('click', function (e) {
+      const refresh = () => UI.renderTable(TABLE_ID);
+      const edit = e.target.closest('[data-edit]');
+      if (edit) { const j = Jobs.get().jobs.find((x) => x.id === Number(edit.getAttribute('data-edit'))); openJobModal(j); return; }
+      const pub = e.target.closest('[data-publish]');
+      if (pub) { Jobs.publishJob(Number(pub.getAttribute('data-publish'))); UI.notify(UI.t('appJobs.published'), 'success'); refresh(); return; }
+      const pause = e.target.closest('[data-pause]');
+      if (pause) { Jobs.pauseJob(Number(pause.getAttribute('data-pause'))); UI.notify(UI.t('appJobs.paused'), 'warning'); refresh(); return; }
+      const close = e.target.closest('[data-close]');
+      if (close) { Jobs.closeJob(Number(close.getAttribute('data-close'))); UI.notify(UI.t('appJobs.closed'), 'info'); refresh(); return; }
+    });
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

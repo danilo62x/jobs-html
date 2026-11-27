@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const PAGE_SIZE = 9;
+    let page = 1;
+
+    // pick up ?empresa= from company cards
+    (function () {
+      const p = new URLSearchParams(window.location.search).get('empresa');
+      if (p) Search.setMany({ companyId: Number(p) });
+    })();
+
+    function selectControl(key, value, placeholder, options) {
+      const opts = '<option value="">' + placeholder + '</option>' +
+        options.map((o) => '<option value="' + o.value + '"' + (String(value) === String(o.value) ? ' selected' : '') + '>' + o.label + '</option>').join('');
+      return '<select data-filter="' + key + '" class="h-11 rounded-lg border border-themed bg-card-bg px-3 text-sm text-body focus-ring surface-card">' + opts + '</select>';
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const s = Search.get();
+      const jobs = Jobs.get().jobs;
+      const filtered = Query.filterJobs(jobs, {
+        openOnly: true, query: s.query, location: s.location, area: s.area,
+        level: s.level, regime: s.regime, mode: s.mode, companyId: s.companyId,
+      });
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (page > totalPages) page = totalPages;
+      const view = Query.paginate(filtered, page, PAGE_SIZE);
+
+      const controls =
+        '<div class="relative flex-1 min-w-[200px]"><span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">' + icon('search', { size: 16 }) + '</span>' +
+        '<input data-filter="query" value="' + (s.query || '') + '" placeholder="' + t('jobs.searchTitle') + '" class="h-11 w-full rounded-lg border border-themed bg-card-bg pl-9 pr-3 text-sm text-body focus-ring surface-card"/></div>' +
+        '<div class="relative flex-1 min-w-[180px]"><span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">' + icon('map-pin', { size: 16 }) + '</span>' +
+        '<input data-filter="location" value="' + (s.location || '') + '" placeholder="' + t('jobs.locationPlaceholder') + '" class="h-11 w-full rounded-lg border border-themed bg-card-bg pl-9 pr-3 text-sm text-body focus-ring surface-card"/></div>' +
+        selectControl('area', s.area, t('jobs.filters.area'), Data.JOB_AREAS.map((a) => ({ value: a, label: t('areas.' + a) }))) +
+        selectControl('level', s.level, t('jobs.filters.level'), Data.JOB_LEVELS.map((l) => ({ value: l, label: t('jobs.levels.' + l) }))) +
+        selectControl('regime', s.regime, t('jobs.filters.regime'), Data.JOB_REGIMES.map((r) => ({ value: r, label: t('jobs.regimes.' + r) }))) +
+        selectControl('mode', s.mode, t('jobs.filters.mode'), Data.JOB_MODES.map((m) => ({ value: m, label: t('jobs.modes.' + m) }))) +
+        '<button type="button" data-reset class="h-11 rounded-lg border border-themed px-4 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.clear') + '</button>';
+
+      const grid = filtered.length === 0
+        ? UI.emptyState({ icon: 'briefcase', title: t('jobs.empty'), description: t('jobs.emptyDesc') })
+        : '<div class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">' + view.map((j) => UI.jobCard(j, 'public')).join('') + '</div>' +
+          '<div class="mt-8 flex justify-center">' + paginationBar(page, totalPages) + '</div>';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">' +
+        '<div class="mb-6"><h1 class="text-3xl font-bold text-heading">' + t('jobs.title') + '</h1><p class="mt-1 text-sm text-muted">' + t('jobs.subtitle') + '</p></div>' +
+        UI.filterBar(controls) +
+        '<p class="mt-6 text-sm text-muted">' + t('jobs.results', { count: filtered.length }) + '</p>' +
+        grid + '</div>';
+
+      wireFilters();
+    };
+
+    function paginationBar(p, pages) {
+      if (pages <= 1) return '';
+      return '<div class="flex items-center gap-2"><button type="button" data-page="' + (p - 1) + '" ' + (p <= 1 ? 'disabled' : '') +
+        ' class="flex h-10 items-center gap-1 rounded-lg border border-themed px-3 text-sm text-body disabled:opacity-40">' + UI.icon('chevron-right', { size: 14, className: 'rotate-180' }) + UI.t('common.previous') + '</button>' +
+        '<span class="px-2 text-sm text-muted">' + p + ' / ' + pages + '</span>' +
+        '<button type="button" data-page="' + (p + 1) + '" ' + (p >= pages ? 'disabled' : '') +
+        ' class="flex h-10 items-center gap-1 rounded-lg border border-themed px-3 text-sm text-body disabled:opacity-40">' + UI.t('common.next') + UI.icon('chevron-right', { size: 14 }) + '</button></div>';
+    }
+
+    function wireFilters() {
+      document.querySelectorAll('[data-filter]').forEach((el) => {
+        const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+        el.addEventListener(ev, function () {
+          page = 1;
+          Search.setFilter(this.getAttribute('data-filter'), this.value);
+          window.renderPage();
+          if (this.tagName === 'INPUT') {
+            const again = document.querySelector('[data-filter="' + this.getAttribute('data-filter') + '"]');
+            if (again) { again.focus(); const v = again.value; again.setSelectionRange(v.length, v.length); }
+          }
+        });
+      });
+      const reset = document.querySelector('[data-reset]');
+      if (reset) reset.addEventListener('click', function () { page = 1; Search.reset(); window.renderPage(); });
+      document.querySelectorAll('[data-page]').forEach((b) =>
+        b.addEventListener('click', function () { page = Number(this.getAttribute('data-page')); window.renderPage(); window.scrollTo({ top: 0, behavior: 'smooth' }); })
+      );
+    }
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

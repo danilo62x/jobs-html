@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const notif = { apps: true, interviews: true, weekly: false };
+    const inputClass = 'focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg px-3.5 text-sm text-body surface-card';
+
+    function field(label, name, value, type) {
+      return '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + label + '</label>' +
+        '<input name="' + name + '" type="' + (type || 'text') + '" value="' + (value || '') + '" class="' + inputClass + '"/></div>';
+    }
+
+    function buildTabs() {
+      const t = UI.t;
+      const user = Auth.getUser() || {};
+      const profile =
+        '<form data-form="profile" class="surface-card max-w-lg space-y-4 rounded-2xl border p-6">' +
+        field(t('settings.profile.name'), 'name', user.name) +
+        field(t('settings.profile.email'), 'email', user.email, 'email') +
+        field(t('settings.profile.role'), 'role', user.role) +
+        '<button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">' + t('settings.profile.save') + '</button></form>';
+      const company =
+        '<form data-form="company" class="surface-card max-w-lg space-y-4 rounded-2xl border p-6">' +
+        field(t('settings.company.name'), 'company', user.company || '') +
+        field(t('settings.company.website'), 'website', 'vagas.com') +
+        field(t('settings.company.industry'), 'industry', 'Tecnologia') +
+        '<button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">' + t('settings.company.save') + '</button></form>';
+      const rows = [
+        { key: 'apps', title: t('settings.notifications.newApplications'), desc: t('settings.notifications.newApplicationsDesc') },
+        { key: 'interviews', title: t('settings.notifications.interviews'), desc: t('settings.notifications.interviewsDesc') },
+        { key: 'weekly', title: t('settings.notifications.weekly'), desc: t('settings.notifications.weeklyDesc') },
+      ].map((r) =>
+        '<div class="flex items-center justify-between gap-4 p-5"><div><p class="text-sm font-medium text-heading">' + r.title + '</p><p class="mt-0.5 text-xs text-muted">' + r.desc + '</p></div>' +
+        UI.switchToggle(notif[r.key], 'data-toggle="' + r.key + '"') + '</div>'
+      ).join('');
+      const notifications = '<div class="surface-card max-w-lg divide-y divide-themed rounded-2xl border">' + rows + '</div>';
+
+      return [
+        { label: t('settings.tabs.profile'), icon: 'user', content: profile },
+        { label: t('settings.tabs.company'), icon: 'building', content: company },
+        { label: t('settings.tabs.notifications'), icon: 'bell', content: notifications },
+      ];
+    }
+
+    window.renderPage = function () {
+      const t = UI.t;
+      const items = buildTabs();
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('settings.title'), subtitle: t('settings.subtitle') }) +
+        '<div id="settings-tabs">' + UI.tabs(items, 0) + '</div>';
+      const wrap = document.querySelector('#settings-tabs [data-tabs]');
+      UI.registerTabs(wrap, items);
+    };
+
+    // Re-bind handlers whenever a tab renders its panel.
+    window.onTabRendered = function () { wireForms(); };
+    function wireForms() {
+      const t = UI.t;
+      const prof = document.querySelector('[data-form="profile"]');
+      if (prof) prof.addEventListener('submit', function (e) { e.preventDefault(); Auth.updateProfile({ name: this.name.value, email: this.email.value, role: this.role.value }); UI.notify(t('settings.saved'), 'success'); });
+      const comp = document.querySelector('[data-form="company"]');
+      if (comp) comp.addEventListener('submit', function (e) { e.preventDefault(); Auth.updateProfile({ company: this.company.value }); UI.notify(t('settings.saved'), 'success'); });
+      document.querySelectorAll('[data-toggle]').forEach((btn) =>
+        btn.addEventListener('click', function () {
+          const k = this.getAttribute('data-toggle');
+          notif[k] = !notif[k];
+          UI.notify(t('settings.saved'), 'success');
+          window.renderPage();
+        })
+      );
+    }
+    // Initial profile tab is rendered inside renderPage; wire after first paint.
+    document.addEventListener('i18n:changed', () => setTimeout(wireForms, 0));
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Vagas — Recrutamento & Carreiras</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/format.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/jobs.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const SLUG = new URLSearchParams(window.location.search).get('slug');
+
+    function applyModalBody(job) {
+      const t = UI.t;
+      const d = Apply.getDraft(job.slug);
+      const input = (name, label, type, hint, ph) =>
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + label + (hint ? ' <span class="text-xs font-normal text-muted">(' + hint + ')</span>' : '') + '</label>' +
+        '<input name="' + name + '" type="' + (type || 'text') + '" value="' + (d[name] || '') + '" ' + (ph ? 'placeholder="' + ph + '"' : '') + ' class="focus-ring h-11 w-full rounded-lg border border-themed bg-card-bg px-3.5 text-sm text-body surface-card"/></div>';
+      return (
+        '<form id="apply-form" class="space-y-4">' +
+        input('name', t('jobs.applyForm.name')) +
+        '<div class="grid gap-4 sm:grid-cols-2">' + input('email', t('jobs.applyForm.email'), 'email') + input('phone', t('jobs.applyForm.phone'), 'text', t('common.optional')) + '</div>' +
+        input('linkedin', t('jobs.applyForm.linkedin'), 'url', t('common.optional'), 'https://linkedin.com/in/...') +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('jobs.applyForm.message') + ' <span class="text-xs font-normal text-muted">(' + t('jobs.applyForm.draftSaved') + ')</span></label>' +
+        '<textarea name="message" rows="3" class="focus-ring w-full rounded-lg border border-themed bg-card-bg px-3.5 py-2.5 text-sm text-body surface-card">' + (d.message || '') + '</textarea></div>' +
+        '<div class="flex justify-end gap-2 pt-2"><button type="button" data-modal-close class="rounded-lg border border-themed px-4 py-2 text-sm font-medium text-body hover:bg-gray-50 dark:hover:bg-gray-800">' + t('common.cancel') + '</button>' +
+        '<button type="submit" class="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600">' + t('jobs.applyForm.submit') + '</button></div>' +
+        '</form>'
+      );
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const st = Jobs.get();
+      const job = st.jobs.find((j) => j.slug === SLUG);
+
+      if (!job) {
+        document.getElementById('page').innerHTML =
+          '<div class="mx-auto max-w-3xl px-4 py-20">' +
+          UI.emptyState({ icon: 'briefcase', title: t('jobs.empty'), action: '<a href="vagas.html" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">' + t('jobs.title') + '</a>' }) +
+          '</div>';
+        document.title = t('jobs.empty') + ' — ' + t('brand');
+        return;
+      }
+      document.title = job.title + ' — ' + t('brand');
+
+      const company = Query.companyById(st.companies, job.companyId);
+      const tags =
+        UI.badge(job.location, 'gray', { icon: 'map-pin' }) +
+        UI.badge(t('jobs.modes.' + job.mode), 'gray') +
+        UI.badge(t('jobs.levels.' + job.level), 'gray') +
+        UI.badge(t('jobs.regimes.' + job.regime), 'gray') +
+        UI.badge(t('areas.' + job.area), 'brand');
+      const reqs = job.requirements.map((r) => '<li class="flex items-start gap-2 text-sm text-body">' + icon('check', { size: 16, className: 'mt-0.5 text-brand-500' }) + ' ' + r + '</li>').join('');
+      const bens = job.benefits.map((b) => '<li class="flex items-start gap-2 text-sm text-body">' + icon('heart', { size: 16, className: 'mt-0.5 text-success-500' }) + ' ' + b + '</li>').join('');
+      const companyBox = company
+        ? '<div class="mt-6 rounded-xl border border-themed p-4"><h2 class="text-base font-semibold text-heading">' + t('jobs.aboutCompany') + '</h2>' +
+          '<div class="mt-3 flex items-start gap-3">' + UI.logo(company.logo, company.name, 'md') + '<div><p class="text-sm font-medium text-heading">' + company.name + '</p><p class="mt-0.5 text-sm text-muted">' + company.about + '</p></div></div></div>'
+        : '';
+      const open = job.status === 'aberta';
+
+      document.getElementById('page').innerHTML =
+        '<div class="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">' +
+        UI.breadcrumb([{ label: t('nav.jobs'), href: 'vagas.html' }, { label: job.title }]) +
+        '<div class="surface-card mt-6 rounded-2xl border p-6 md:p-8">' +
+        '<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div class="flex items-start gap-4">' + UI.logo(company && company.logo, (company && company.name) || '?', 'lg') +
+        '<div><h1 class="text-2xl font-bold text-heading md:text-3xl">' + job.title + '</h1><p class="mt-1 text-sm text-muted">' + ((company && company.name) || '') + '</p>' +
+        '<p class="mt-1 flex items-center gap-1 text-xs text-muted">' + icon('clock', { size: 13 }) + ' ' + t('jobs.postedAt') + ' ' + UI.timeAgo(job.postedAt) + '</p></div></div>' + UI.jobStatusPill(job.status) + '</div>' +
+        '<div class="mt-5 flex flex-wrap gap-2">' + tags + '</div>' +
+        '<div class="mt-6 rounded-xl border border-themed p-4"><p class="text-xs text-muted">' + t('jobs.salaryRange') + '</p><p class="mt-1 text-lg font-bold text-brand-600 dark:text-brand-400">' + UI.fmtSalary(job.salaryFrom, job.salaryTo) + '</p></div>' +
+        '<div class="mt-6"><h2 class="text-base font-semibold text-heading">' + t('jobs.about') + '</h2><p class="mt-2 text-sm text-muted">' + job.description + '</p></div>' +
+        '<div class="mt-6 grid gap-6 md:grid-cols-2">' +
+        '<div><h2 class="text-base font-semibold text-heading">' + t('jobs.requirements') + '</h2><ul class="mt-3 space-y-2">' + reqs + '</ul></div>' +
+        '<div><h2 class="text-base font-semibold text-heading">' + t('jobs.benefits') + '</h2><ul class="mt-3 space-y-2">' + bens + '</ul></div>' +
+        '</div>' + companyBox +
+        '<button type="button" id="apply-btn" ' + (open ? '' : 'disabled') + ' class="mt-8 flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50 sm:w-auto sm:px-8">' +
+        icon('user-plus', { size: 18 }) + ' ' + (open ? t('jobs.apply') : t('jobs.applyForm.closed')) + '</button>' +
+        '</div></div>' +
+        UI.modal('apply-modal', { title: t('jobs.applyForm.title', { job: job.title }), size: 'md', body: applyModalBody(job) });
+
+      const btn = document.getElementById('apply-btn');
+      if (btn && open) btn.addEventListener('click', () => { wireApplyForm(job); UI.openModal('apply-modal'); });
+    };
+
+    function wireApplyForm(job) {
+      const form = document.getElementById('apply-form');
+      if (!form) return;
+      form.addEventListener('blur', () => {
+        Apply.setDraft(job.slug, { name: form.name.value, email: form.email.value, phone: form.phone.value, linkedin: form.linkedin.value, message: form.message.value });
+      }, true);
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!form.name.value || !form.email.value) return;
+        Jobs.applyToJob(job.id, { name: form.name.value, email: form.email.value, phone: form.phone.value, resume: form.message.value });
+        UI.notify(UI.t('jobs.applyForm.success'), 'success');
+        Apply.clearDraft();
+        UI.closeModal('apply-modal');
+      });
+    }
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
